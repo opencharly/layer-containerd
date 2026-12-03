@@ -13,7 +13,6 @@ discover:
       recursive: true
     - path: candy
       recursive: true
-
 # The witness: a disposable VM running the layer's own image. containerd is a daemon, so what must be
 # asserted is that it STARTS with the rendered version-4 config, serves the crun and krun handlers, and
 # reports the declared snapshotter `ok` — the check the ledger asks for. The three-step shape is in the
@@ -27,17 +26,13 @@ discover:
 containerd-service:
     local:
         description: >-
-            The containerd layer applied inside a guest: the daemon installed from the distro, the
-            version-4 config rendered on the declared overlayfs snapshotter with the crun and krun
-            handlers and the listener under the server plugin, the generated narrow seccomp profile, and
-            the packaged units enabled so the guest's own systemd runs them as root.
+            The containerd layer applied inside a guest: the daemon installed from the distro, the version-4 config rendered on the declared overlayfs snapshotter with the crun and krun handlers and the listener under the server plugin, the generated narrow seccomp profile, and the packaged units enabled so the guest's own systemd runs them as root.
         candy:
             - layer-containerd
             # The rootful builder is its own candy: a different concern from the engine, and the one
             # packaged-only service that kept an image composition warning about a service it never
             # wanted (this bed asserts the unit, so the split must still compose it).
             - layer-buildkit
-
 containerd-vm-base:
     vm:
         source:
@@ -54,7 +49,6 @@ containerd-vm-base:
         machine: q35
         firmware: bios
         ssh:
-            port_auto: true
             key_source: generate
         cloud_init:
             timezone: UTC
@@ -68,20 +62,13 @@ containerd-vm-base:
             # post-upgrade host (containerd-xt-multiport), which is the product behavior.
             bootcmd:
                 - "sed -i 's|^#IgnorePkg.*|IgnorePkg = linux linux-headers|' /etc/pacman.conf"
-
 check-containerd-vm:
     vm:
         from: containerd-vm-base
         disposable: true
         lifecycle: dev
         description: >-
-            The containerd layer on a disposable guest: the candy installs the daemon and renders the
-            version-4 config, the guest's own systemd runs the packaged units AS ROOT (which is what a
-            pod cannot do), and the plan asserts the three-step shape — the STOCK config serves no krun,
-            then the layer's run steps perform, then the running daemon's `crictl info` lists crun and
-            krun and the declared snapshotter reports ok. The narrow seccomp profile and the portmap
-            capability are asserted beside it. A pod has no root to offer, so this is the substrate
-            containerd actually belongs to.
+            The containerd layer on a disposable guest: the candy installs the daemon and renders the version-4 config, the guest's own systemd runs the packaged units AS ROOT (which is what a pod cannot do), and the plan asserts the three-step shape — the STOCK config serves no krun, then the layer's run steps perform, then the running daemon's `crictl info` lists crun and krun and the declared snapshotter reports ok. The narrow seccomp profile and the portmap capability are asserted beside it. A pod has no root to offer, so this is the substrate containerd actually belongs to.
         check-containerd-vm-member:
             local:
                 from: containerd-service
@@ -198,6 +185,16 @@ check-containerd-vm:
                 # `no buildkit host is available`.
                 systemctl is-enabled buildkit.service
                 systemctl is-active buildkit.service
+            - check: the CNI conf dir the running daemon watches is world-readable (0755), not the 0700 its CRI plugin creates
+              id: cni-confdir-mode
+              command: |
+                set -eu
+                # Asserted while the daemon is ACTIVE: its CRI plugin creates a missing conf dir 0700, so
+                # without the layer's mkdir step this reads 700 and fails.
+                systemctl is-active containerd.service
+                mode=$(stat -c '%a' /etc/cni/net.d)
+                echo "netd=$mode"
+                test "$mode" = 755
             - check: kernel.unprivileged_userns_clone is 1 where the kernel exposes it
               id: containerd-userns-clone
               context: [runtime]
