@@ -55,6 +55,16 @@ layer-containerd:
               # spec/schema/boxmetadata.cue:55, and CUE's closed schema rejects the wrong spelling.
               enable: true
         plan:
+            # The CNI conf dir must exist, world-readable, BEFORE the packaged daemon starts. Its CRI
+            # plugin creates a missing conf dir 0700 (containerd v2.4.2
+            # internal/cri/server/cni_conf_syncer.go: `os.MkdirAll(confDir, 0700)`), and a later layer
+            # that installs `cni-plugins` - the package that owns /etc/cni/net.d at 0755 - then warns
+            # `directory permissions differ on /etc/cni/net.d/` on every deploy. MEASURED on the
+            # check-crabbox-containerd-e2e guest: netd=700/root, owner=unowned, containerd=active.
+            - run: create the CNI conf dir world-readable before the daemon starts
+              mkdir: /etc/cni/net.d
+              run_as: root
+              mode: "0755"
             # The daemon needs /var/lib/containerd and /run/containerd. The host daemon runs as root
             # (the packaged unit), so the two ROOTS and the blockfile directory this layer creates are
             # root-owned. Ownership INSIDE the store is deliberately not rewritten: a container rootfs
